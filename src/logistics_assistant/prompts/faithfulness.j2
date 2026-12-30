@@ -1,0 +1,15 @@
+{# version: faithfulness-1.0 #}
+{# Faithfulness (wierność): czy KAŻDE twierdzenie w odpowiedzi wynika z kontekstu?
+   Mierzy halucynacje niezależnie od tego, czy odpowiedź jest "dobra". #}
+Sprawdź, czy odpowiedź asystenta jest wierna dostarczonemu kontekstowi.
+
+1. Wypisz najważniejsze twierdzenia (fakty) z odpowiedzi asystenta (maks. 8).
+2. Dla każdego oceń, czy wynika z KONTEKSTU (supported = true) czy nie (supported = false).
+   Ogólne zwroty grzecznościowe i stwierdzenia "nie wiem" nie są twierdzeniami.
+3. Jeśli odpowiedź nie zawiera żadnych twierdzeń (np. tylko "nie wiem"), zwróć pustą listę.
+
+KONTEKST:
+{{ context }}
+
+ODPOWIEDŹ ASYSTENTA:
+{{ answer }}

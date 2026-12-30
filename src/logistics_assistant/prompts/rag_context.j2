@@ -1,0 +1,10 @@
+{# version: rag-context-1.0 #}
+{# Wiadomość użytkownika w RAG: fragmenty dokumentów + pytanie.
+   Pytanie jest NA KOŃCU — modele lepiej "pamiętają" to, co przeczytały ostatnio. #}
+KONTEKST:
+{% for chunk in chunks %}
+--- Fragment {{ loop.index }} | dokument [{{ chunk.doc_id }}] {{ chunk.title }}{% if chunk.section %} | sekcja: {{ chunk.section }}{% endif %} ---
+{{ chunk.body }}
+
+{% endfor %}
+PYTANIE: {{ question }}

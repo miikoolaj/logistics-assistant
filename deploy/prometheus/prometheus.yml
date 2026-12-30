@@ -1,0 +1,17 @@
+# Konfiguracja Prometheusa: skąd i jak często pobierać metryki.
+# Dwa cele, bo API może działać lokalnie (z virtualenva) albo w Dockerze. Gdy działa
+# w Dockerze z opublikowanym portem 8000, oba cele wskazują ten sam proces — przy
+# zapytaniach filtruj po etykiecie job (np. logistics_chat_requests_total{job="logistics-api-docker"}).
+global:
+  scrape_interval: 15s
+
+scrape_configs:
+  # API uruchomione lokalnie (z virtualenva) — widoczne z kontenera jako host.docker.internal.
+  - job_name: logistics-api-local
+    static_configs:
+      - targets: ["host.docker.internal:8000"]
+
+  # API uruchomione w Docker Compose (profil "app").
+  - job_name: logistics-api-docker
+    static_configs:
+      - targets: ["api:8000"]

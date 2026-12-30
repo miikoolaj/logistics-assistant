@@ -1,0 +1,84 @@
+# =============================================================================
+# API: Deployment (ile kopii i jak je uruchamiać), Service (stały adres w klastrze),
+# HorizontalPodAutoscaler (automatyczne skalowanie po obciążeniu CPU).
+# =============================================================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: logistics-api
+  namespace: logistics-assistant
+  labels: {app: logistics-api}
+spec:
+  replicas: 2                      # min. 2 kopie = brak przerwy przy awarii jednego poda
+  selector:
+    matchLabels: {app: logistics-api}
+  strategy:
+    type: RollingUpdate            # nowa wersja wchodzi stopniowo, stara znika dopiero po starcie nowej
+    rollingUpdate: {maxUnavailable: 0, maxSurge: 1}
+  template:
+    metadata:
+      labels: {app: logistics-api}
+      annotations:
+        prometheus.io/scrape: "true"   # Prometheus w klastrze sam znajdzie /metrics
+        prometheus.io/port: "8000"
+        prometheus.io/path: /metrics
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001             # ten sam użytkownik co w Dockerfile
+      containers:
+        - name: api
+          image: logistics-assistant:0.1.0 # w praktyce: rejestr/obraz:tag z CI (np. SHA commita)
+          command: ["logistics", "api", "--host", "0.0.0.0", "--port", "8000"]
+          ports:
+            - {name: http, containerPort: 8000}
+          envFrom:
+            - configMapRef: {name: logistics-config}
+            - secretRef: {name: logistics-secrets}
+          # requests = gwarantowane zasoby (planowanie na węzłach), limits = maksimum.
+          resources:
+            requests: {cpu: 250m, memory: 256Mi}
+            limits: {cpu: "1", memory: 512Mi}
+          # liveness: proces żyje? (nie → restart). readiness: gotowy na ruch? (nie → brak ruchu, bez restartu)
+          livenessProbe:
+            httpGet: {path: /health, port: http}
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          readinessProbe:
+            httpGet: {path: /ready, port: http}
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            failureThreshold: 3
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}   # zapisywalny katalog tymczasowy przy read-only systemie plików
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: logistics-api
+  namespace: logistics-assistant
+spec:
+  selector: {app: logistics-api}
+  ports:
+    - {name: http, port: 80, targetPort: http}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: logistics-api
+  namespace: logistics-assistant
+spec:
+  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: logistics-api}
+  minReplicas: 2
+  maxReplicas: 8
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: {type: Utilization, averageUtilization: 70}   # średnio > 70% CPU → dodaj pody

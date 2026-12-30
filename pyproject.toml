@@ -1,0 +1,95 @@
+[build-system]
+requires = ["setuptools>=75", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "logistics-assistant"
+version = "0.1.0"
+description = "AI assistant for warehouse shift managers: SQL tool-calling agent, hybrid RAG, MCP server, evaluation suite."
+readme = "README.md"
+requires-python = ">=3.12"
+authors = [{ name = "Mikołaj Kawaler" }]
+
+# Zależności produkcyjne. Dolne granice odpowiadają wersjom, na których projekt
+# był testowany; dokładne wersje są przypięte w requirements.lock (używa go Docker).
+dependencies = [
+    "openai>=3.26",            # klient API OpenAI (czat, structured output, embeddingi)
+    "pydantic>=2.14",          # walidacja danych i schematy (argumenty narzędzi, odpowiedzi)
+    "pydantic-settings>=2.15", # konfiguracja z pliku .env / zmiennych środowiskowych
+    "SQLAlchemy>=2.1",         # warstwa dostępu do bazy (silnik, pula połączeń, zapytania)
+    "psycopg[binary]>=3.3",    # sterownik PostgreSQL
+    "numpy>=2.5",              # operacje na wektorach (podobieństwo kosinusowe w cache)
+    "tiktoken>=0.14",          # liczenie tokenów (chunking dokumentów)
+    "Jinja2>=3.1",             # szablony promptów
+    "PyYAML>=6.0",             # metadane dokumentów RAG (nagłówek YAML w plikach .md)
+    "fastapi>=0.143",          # REST API
+    "uvicorn>=0.54",           # serwer HTTP uruchamiający FastAPI
+    "redis>=8.1",              # cache semantyczny, historia rozmów, statusy zadań
+    "pika>=1.4",               # klient RabbitMQ (kolejka zadań w tle)
+    "mcp>=2.3",                # Model Context Protocol (serwer narzędzi dla agentów)
+    "structlog>=26.1",         # logi strukturalne (JSON)
+    "prometheus-client>=0.26", # metryki dla Prometheusa
+    "opentelemetry-sdk>=1.45", # tracing (spany)
+    "opentelemetry-exporter-otlp-proto-http>=1.45",
+    "typer>=0.27",             # komendy CLI (logistics ...)
+    "rich>=15.0",              # ładne kolorowe wyjście w terminalu
+    "python-dotenv>=1.2",
+]
+
+[project.optional-dependencies]
+# Narzędzia potrzebne tylko programiście (testy, lint, typy).
+dev = [
+    "pytest>=9.1",
+    "pytest-cov>=7.1",
+    "testcontainers>=4.15",    # prawdziwy PostgreSQL w kontenerze na czas testów
+    "httpx>=0.28",             # testy tworzą nim błędy połączenia z API
+    "ruff>=0.16",
+    "mypy>=2.4",
+    "types-PyYAML",
+]
+
+[project.scripts]
+logistics = "logistics_assistant.cli:app"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+# Pliki, które nie są kodem Pythona, ale muszą trafić do paczki.
+logistics_assistant = ["prompts/*.j2", "db/*.sql", "api/static/*"]
+
+# --- ruff: linter i formatter ------------------------------------------------
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+# E/F/W — błędy i ostrzeżenia, I — kolejność importów, B — typowe pułapki,
+# UP — nowoczesna składnia, SIM — uproszczenia, RUF — reguły ruffa.
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
+ignore = [
+    "RUF001", "RUF002", "RUF003",  # polskie znaki i typograficzne myślniki w tekstach są zamierzone
+    "B008",                        # FastAPI/Typer używają wywołań w wartościach domyślnych
+    "SIM905",                      # lista słów jako "a b c".split() jest czytelniejsza
+]
+
+# --- mypy: statyczne sprawdzanie typów ---------------------------------------
+[tool.mypy]
+python_version = "3.12"
+files = ["src"]
+ignore_missing_imports = true
+warn_unused_ignores = true
+check_untyped_defs = true
+plugins = ["pydantic.mypy"]
+
+# --- pytest ------------------------------------------------------------------
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q --strict-markers"
+markers = [
+    "integration: testy wymagające Dockera (PostgreSQL w kontenerze przez testcontainers)",
+]
+filterwarnings = [
+    "ignore::DeprecationWarning:testcontainers.*",
+]

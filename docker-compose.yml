@@ -1,0 +1,111 @@
+# Docker Compose — uruchamia całe środowisko jedną komendą.
+#
+#   docker compose up -d --wait postgres redis rabbitmq  # tylko infrastruktura
+#   docker compose --profile app up -d --build        # + API, worker, serwer MCP
+#   docker compose --profile obs up -d                # + Jaeger (ślady) i Prometheus (metryki)
+#
+# "Profile" pozwalają włączać grupy usług: domyślnie startuje tylko infrastruktura,
+# a aplikację można uruchamiać lokalnie z virtualenva.
+
+name: logistics-assistant
+
+# Wspólne ustawienia dla trzech usług aplikacji (kotwica YAML — unikamy powtórzeń).
+x-app-common: &app-common
+  build: .
+  image: logistics-assistant:local
+  env_file: .env                     # OPENAI_API_KEY itd.
+  environment:
+    # W sieci Dockera usługi widzą się po nazwach (postgres, redis, rabbitmq),
+    # dlatego nadpisujemy adresy "localhost" z ustawień domyślnych.
+    DATABASE_URL: postgresql+psycopg://wms_admin:wms_admin_pass@postgres:5432/wms
+    DATABASE_URL_READONLY: postgresql+psycopg://wms_readonly:wms_readonly_pass@postgres:5432/wms
+    REDIS_URL: redis://redis:6379/0
+    RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672/%2F
+    LOG_FORMAT: json
+    OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+  depends_on:
+    postgres: { condition: service_healthy }
+    redis: { condition: service_healthy }
+    rabbitmq: { condition: service_healthy }
+  restart: unless-stopped
+
+services:
+  # --- PostgreSQL z rozszerzeniem pgvector: dane WMS + indeks wektorowy RAG ---
+  postgres:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: wms_admin
+      POSTGRES_PASSWORD: wms_admin_pass
+      POSTGRES_DB: wms
+    ports: ["5432:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:   # Compose czeka, aż baza naprawdę przyjmuje połączenia
+      # -h 127.0.0.1: przy pierwszym starcie obraz uruchamia tymczasowy serwer tylko na gnieździe
+      # uniksowym; bez tego baza byłaby "gotowa", zanim zacznie przyjmować połączenia z sieci.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U wms_admin -d wms"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  # --- Redis: cache semantyczny, historia rozmów, statusy zadań ---
+  redis:
+    image: redis:8-alpine
+    ports: ["6379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  # --- RabbitMQ: kolejka zadań w tle (reindeksacja RAG) ---
+  # Panel administracyjny: http://localhost:15672 (login guest / hasło guest)
+  rabbitmq:
+    image: rabbitmq:4-management-alpine
+    ports: ["5672:5672", "15672:15672"]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  # --- Aplikacja (profil "app") ---
+  api:
+    <<: *app-common
+    profiles: [app]
+    command: ["logistics", "api", "--host", "0.0.0.0", "--port", "8000"]
+    ports: ["8000:8000"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  worker:
+    <<: *app-common
+    profiles: [app]
+    command: ["logistics", "worker"]
+
+  mcp:
+    <<: *app-common
+    profiles: [app]
+    command: ["logistics", "mcp", "--http", "--host", "0.0.0.0", "--port", "8001"]
+    ports: ["8001:8001"]
+
+  # --- Obserwowalność (profil "obs") ---
+  # Jaeger zbiera ślady OpenTelemetry. UI: http://localhost:16686
+  # Aby aplikacja wysyłała ślady, ustaw OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
+  jaeger:
+    image: jaegertracing/all-in-one:1.62.0
+    profiles: [obs]
+    ports: ["16686:16686", "4318:4318"]
+
+  # Prometheus co 15 s pobiera metryki z /metrics API. UI: http://localhost:9090
+  prometheus:
+    image: prom/prometheus:v3.1.0
+    profiles: [obs]
+    volumes: ["./deploy/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro"]
+    ports: ["9090:9090"]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+
+volumes:
+  pgdata:

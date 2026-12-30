@@ -1,0 +1,20 @@
+# Pliki, które NIE trafiają do kontekstu budowy obrazu (szybszy build, brak sekretów w obrazie).
+.env
+.env.*
+!.env.example
+.git
+.venv
+venv
+**/__pycache__
+*.py[cod]
+.pytest_cache
+.mypy_cache
+.ruff_cache
+.coverage
+htmlcov
+reports
+tests
+docs
+deploy
+.github
+*.egg-info

@@ -1,0 +1,44 @@
+# =============================================================================
+# Kubernetes: przestrzeń nazw, konfiguracja (ConfigMap) i sekrety (Secret).
+#
+# ConfigMap — ustawienia jawne (adresy usług, modele). Secret — dane poufne
+# (klucz API, hasła). Oba trafiają do kontenerów jako zmienne środowiskowe,
+# więc aplikacja czyta je tak samo jak lokalnie z pliku .env.
+# =============================================================================
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: logistics-assistant
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: logistics-config
+  namespace: logistics-assistant
+data:
+  LOG_FORMAT: json
+  LOG_LEVEL: INFO
+  ROUTER_MODEL: gpt-5.6-luna
+  AGENT_MODEL_SIMPLE: gpt-5.6-luna
+  AGENT_MODEL_COMPLEX: gpt-5.6-terra
+  REDIS_URL: redis://redis:6379/0
+  # W klastrze PostgreSQL, Redis i RabbitMQ zwykle są usługami zarządzanymi
+  # (np. Azure Database for PostgreSQL) albo osobnymi chartami Helm.
+  MCP_ACCESS_ROLE: operator
+---
+# UWAGA: to tylko przykład struktury. Prawdziwych sekretów NIE trzyma się w repozytorium —
+# tworzy się je komendą lub z menedżera sekretów (Vault, Azure Key Vault + CSI driver):
+#   kubectl -n logistics-assistant create secret generic logistics-secrets \
+#     --from-literal=OPENAI_API_KEY=sk-... --from-literal=DATABASE_URL=... …
+apiVersion: v1
+kind: Secret
+metadata:
+  name: logistics-secrets
+  namespace: logistics-assistant
+type: Opaque
+stringData:
+  OPENAI_API_KEY: "sk-zmien-mnie"
+  DATABASE_URL: "postgresql+psycopg://wms_admin:zmien-mnie@postgres:5432/wms"
+  DATABASE_URL_READONLY: "postgresql+psycopg://wms_readonly:zmien-mnie@postgres:5432/wms"
+  RABBITMQ_URL: "amqp://logistics:zmien-mnie@rabbitmq:5672/%2F"
+  MCP_AUTH_TOKEN: "zmien-mnie"

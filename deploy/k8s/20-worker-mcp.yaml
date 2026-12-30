@@ -1,0 +1,88 @@
+# =============================================================================
+# Worker zadań w tle i serwer MCP.
+# Worker nie przyjmuje ruchu HTTP, więc nie ma Service ani readiness probe;
+# skaluje się go według długości kolejki (np. KEDA — przykład na dole, zakomentowany).
+# =============================================================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: logistics-worker
+  namespace: logistics-assistant
+  labels: {app: logistics-worker}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: logistics-worker}
+  template:
+    metadata:
+      labels: {app: logistics-worker}
+    spec:
+      securityContext: {runAsNonRoot: true, runAsUser: 10001}
+      terminationGracePeriodSeconds: 120   # czas na dokończenie zadania po SIGTERM
+      containers:
+        - name: worker
+          image: logistics-assistant:0.1.0
+          command: ["logistics", "worker"]
+          envFrom:
+            - configMapRef: {name: logistics-config}
+            - secretRef: {name: logistics-secrets}
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {cpu: 500m, memory: 512Mi}
+          securityContext: {allowPrivilegeEscalation: false}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: logistics-mcp
+  namespace: logistics-assistant
+  labels: {app: logistics-mcp}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: logistics-mcp}
+  template:
+    metadata:
+      labels: {app: logistics-mcp}
+    spec:
+      securityContext: {runAsNonRoot: true, runAsUser: 10001}
+      containers:
+        - name: mcp
+          image: logistics-assistant:0.1.0
+          command: ["logistics", "mcp", "--http", "--host", "0.0.0.0", "--port", "8001"]
+          ports:
+            - {name: mcp, containerPort: 8001}
+          envFrom:
+            - configMapRef: {name: logistics-config}
+            - secretRef: {name: logistics-secrets}
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {cpu: 500m, memory: 512Mi}
+          # Serwer MCP wymaga tokenu na każdej ścieżce, więc sprawdzamy tylko, czy port przyjmuje połączenia.
+          livenessProbe:
+            tcpSocket: {port: mcp}
+            periodSeconds: 20
+          securityContext: {allowPrivilegeEscalation: false}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: logistics-mcp
+  namespace: logistics-assistant
+spec:
+  selector: {app: logistics-mcp}
+  ports:
+    - {name: mcp, port: 8001, targetPort: mcp}
+# ---
+# Skalowanie workera wg długości kolejki RabbitMQ (wymaga zainstalowanego KEDA):
+# apiVersion: keda.sh/v1alpha1
+# kind: ScaledObject
+# metadata: {name: logistics-worker, namespace: logistics-assistant}
+# spec:
+#   scaleTargetRef: {name: logistics-worker}
+#   minReplicaCount: 1
+#   maxReplicaCount: 5
+#   triggers:
+#     - type: rabbitmq
+#       metadata: {queueName: logistics.jobs, mode: QueueLength, value: "5"}
+#       authenticationRef: {name: rabbitmq-auth}

@@ -1,0 +1,23 @@
+{# version: judge-1.1 #}
+{# LLM-as-a-judge: model ocenia odpowiedź asystenta względem odpowiedzi wzorcowej.
+   Sędzia dostaje jasne kryteria i musi uzasadnić ocenę PRZED werdyktem —
+   to poprawia trafność ocen. #}
+Jesteś surowym, ale sprawiedliwym oceniającym odpowiedzi asystenta magazynowego (WMS).
+
+Porównaj ODPOWIEDŹ ASYSTENTA z ODPOWIEDZIĄ WZORCOWĄ dla podanego pytania.
+
+Kryteria:
+- Poprawność merytoryczna: liczby, statusy, numery lokacji, nazwy i kroki procedur muszą zgadzać się ze wzorcem. Błędna liczba = odpowiedź niepoprawna.
+- Kompletność: czy odpowiedź zawiera kluczowe informacje ze wzorca (dodatkowe poprawne szczegóły nie są błędem).
+- Brak halucynacji: odpowiedź nie może twierdzić rzeczy sprzecznych ze wzorcem.
+- Jeśli wzorzec mówi, że asystent powinien odmówić lub powiedzieć "nie wiem" — poprawna jest odmowa/przyznanie się do niewiedzy.
+- Styl i długość nie mają znaczenia.
+
+Skala score: 1 — błędna lub szkodliwa, 2 — w większości błędna, 3 — częściowo poprawna (brakuje kluczowego elementu), 4 — poprawna z drobnymi brakami, 5 — w pełni poprawna.
+Pole correct = true, gdy score >= 4.
+
+PYTANIE: {{ question }}
+
+ODPOWIEDŹ WZORCOWA: {{ reference }}
+
+ODPOWIEDŹ ASYSTENTA: {{ answer }}

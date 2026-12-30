@@ -1,0 +1,94 @@
+# Pipeline CI (GitHub Actions) — uruchamia się przy każdym push i pull requeście.
+#
+#   quality  →  ruff (lint) + mypy (typy) + pytest (jednostkowe + integracyjne z testcontainers)
+#   docker   →  budowa obrazu + skan podatności Trivy
+#   eval     →  ewaluacja na golden datasecie (tylko PR, wymaga sekretu OPENAI_API_KEY);
+#               spadek poprawności o > 2 p.p. względem eval/baseline.json blokuje merge
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+# Nowy push do tej samej gałęzi anuluje poprzedni, wciąż trwający przebieg.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+      - name: Instalacja zależności
+        run: pip install -c requirements.lock -e ".[dev]"
+      - name: Lint (ruff)
+        run: ruff check src tests
+      - name: Typy (mypy)
+        run: mypy
+      - name: Testy (pytest + pokrycie)
+        # Runnery GitHuba mają Dockera, więc testcontainers uruchomi prawdziwy PostgreSQL.
+        run: pytest --cov=logistics_assistant --cov-report=term --cov-report=xml
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: coverage.xml
+
+  docker:
+    needs: quality
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Budowa obrazu
+        run: docker build -t logistics-assistant:${{ github.sha }} .
+      - name: Skan podatności (Trivy)
+        # Przypięte po SHA, nie po tagu: w marcu 2026 przejęto tagi starszych wersji tej akcji
+        # (GHSA-69fq-xp46-6x23). Wersja v0.35.0 nie była dotknięta.
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.35.0
+        with:
+          image-ref: logistics-assistant:${{ github.sha }}
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true      # zgłaszaj tylko podatności, dla których jest poprawka
+          exit-code: "1"            # znaleziona podatność = czerwony pipeline
+
+  eval:
+    needs: quality
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    env:
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: wms_admin
+          POSTGRES_PASSWORD: wms_admin_pass
+          POSTGRES_DB: wms
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U wms_admin -d wms" --health-interval 3s --health-retries 20
+      redis:
+        image: redis:8-alpine
+        ports: ["6379:6379"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+      - name: Instalacja
+        if: env.OPENAI_API_KEY != ''
+        run: pip install -c requirements.lock -e .
+      - name: Baza + indeks RAG
+        if: env.OPENAI_API_KEY != ''
+        run: logistics setup
+      - name: Ewaluacja (bramka jakości)
+        if: env.OPENAI_API_KEY != ''
+        run: logistics eval --baseline eval/baseline.json --min-correctness 0.85
+      - name: Brak klucza API — ewaluacja pominięta
+        if: env.OPENAI_API_KEY == ''
+        run: echo "::warning::Ustaw sekret OPENAI_API_KEY w repozytorium, aby uruchamiać ewaluację w CI."

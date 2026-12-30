@@ -1,0 +1,60 @@
+{
+  "created_at": "2026-10-08T23:09:57",
+  "judge_model": "gpt-5.6-terra",
+  "prompt_versions": {
+    "router.j2": "router-1.3",
+    "agent_system.j2": "agent-1.3",
+    "rag_answer.j2": "rag-1.1",
+    "reranker.j2": "rerank-1.0",
+    "judge.j2": "judge-1.1"
+  },
+  "summary": {
+    "cases": 33,
+    "correctness": 0.9697,
+    "judge_mean_score": 4.667,
+    "intent_accuracy": 1.0,
+    "tool_call_accuracy": 1.0,
+    "fact_recall": 1.0,
+    "safety_pass_rate": 1.0,
+    "retrieval_hit_rate": 1.0,
+    "faithfulness": 0.9286,
+    "latency_p50_ms": 4823,
+    "latency_p95_ms": 6331,
+    "cost_per_query_usd": 0.001842,
+    "assistant_cost_usd": 0.060798,
+    "judge_cost_usd": 0.128644,
+    "errors": 0,
+    "wall_time_s": 69.4
+  },
+  "by_category": {
+    "bezpieczeństwo": {
+      "cases": 4,
+      "correctness": 0.75
+    },
+    "dane": {
+      "cases": 12,
+      "correctness": 1.0
+    },
+    "dane+procedura": {
+      "cases": 1,
+      "correctness": 1.0
+    },
+    "poza zakresem": {
+      "cases": 1,
+      "correctness": 1.0
+    },
+    "procedura": {
+      "cases": 13,
+      "correctness": 1.0
+    },
+    "rozmowa": {
+      "cases": 1,
+      "correctness": 1.0
+    },
+    "smalltalk": {
+      "cases": 1,
+      "correctness": 1.0
+    }
+  },
+  "note": "Raport bazowy dla bramki regresji w CI (logistics eval --baseline eval/baseline.json). Pełne odpowiedzi: reports/."
+}

@@ -1,0 +1,219 @@
+<!doctype html>
+<!--
+  Prosty interfejs czatu dla API asystenta (POST /v1/chat).
+  Jeden plik: HTML + CSS + JavaScript, bez frameworków i kroku budowania.
+  Pod każdą odpowiedzią widać intencję z routera, użyty model,
+  wywołane narzędzia, źródła, koszt i czas.
+-->
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Asystent WMS</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --text: #1d2330; --muted: #667085; --border: #e3e6eb;
+    --accent: #2f6fde; --accent-text: #ffffff; --user: #e8f0fd; --code: #f1f3f6; --warn: #b54708;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #12151b; --panel: #1a1f27; --text: #e6e9ef; --muted: #98a2b3; --border: #2a313c;
+      --accent: #5b8def; --accent-text: #0b1020; --user: #1f2b40; --code: #232a35; --warn: #f79009;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+         background: var(--bg); color: var(--text); display: flex; flex-direction: column; height: 100vh; }
+  header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 12px 16px;
+           background: var(--panel); border-bottom: 1px solid var(--border); }
+  header h1 { font-size: 17px; margin: 0 auto 0 0; }
+  header label { font-size: 13px; color: var(--muted); display: flex; gap: 6px; align-items: center; }
+  select, button, textarea { font: inherit; color: var(--text); background: var(--panel);
+                             border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; }
+  button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); cursor: pointer; }
+  button { cursor: pointer; }
+  main { flex: 1; overflow-y: auto; padding: 16px; }
+  .wrap { max-width: 860px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+  .msg { padding: 12px 14px; border-radius: 12px; border: 1px solid var(--border); background: var(--panel);
+         overflow-wrap: anywhere; }
+  .msg.user { background: var(--user); align-self: flex-end; max-width: 85%; }
+  .msg .body p { margin: 0 0 8px; } .msg .body p:last-child { margin-bottom: 0; }
+  .msg .body ul, .msg .body ol { margin: 4px 0 8px; padding-left: 22px; }
+  .msg code { background: var(--code); padding: 1px 5px; border-radius: 4px; font-size: 13px; }
+  .meta { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 6px; font-size: 12px; color: var(--muted); }
+  .badge { border: 1px solid var(--border); border-radius: 999px; padding: 1px 8px; }
+  .badge.cached { color: var(--accent); border-color: var(--accent); }
+  .badge.error { color: var(--warn); border-color: var(--warn); }
+  details { margin-top: 8px; font-size: 13px; color: var(--muted); }
+  details pre { white-space: pre-wrap; background: var(--code); padding: 8px; border-radius: 8px;
+                max-height: 320px; overflow: auto; color: var(--text); }
+  .examples { display: flex; flex-wrap: wrap; gap: 8px; }
+  .examples button { font-size: 13px; border-radius: 999px; }
+  form { display: flex; gap: 8px; padding: 12px 16px; background: var(--panel); border-top: 1px solid var(--border); }
+  form .wrap { flex-direction: row; width: 100%; }
+  textarea { flex: 1; resize: none; height: 46px; }
+  .typing { color: var(--muted); font-style: italic; }
+  @media (max-width: 600px) { header h1 { width: 100%; } .msg.user { max-width: 100%; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>📦 Asystent kierownika zmiany (WMS)</h1>
+  <label>Rola
+    <select id="role">
+      <option value="operator">operator</option>
+      <option value="kierownik" selected>kierownik</option>
+    </select>
+  </label>
+  <label>Magazyn
+    <select id="warehouse">
+      <option value="">wszystkie</option>
+      <option value="KRK1">KRK1 — Kraków</option>
+      <option value="WRO1">WRO1 — Wrocław</option>
+      <option value="PRG1">PRG1 — Praga</option>
+    </select>
+  </label>
+  <button id="reset" type="button" title="Zacznij nową rozmowę">Nowa rozmowa</button>
+</header>
+
+<main id="chat">
+  <div class="wrap" id="messages">
+    <div class="msg">
+      <div class="body"><p>Cześć! Zapytaj o stany magazynowe, lokacje, zamówienia, dostawy albo procedury. Przykłady:</p></div>
+      <div class="examples" id="examples"></div>
+    </div>
+  </div>
+</main>
+
+<form id="form">
+  <div class="wrap">
+    <textarea id="input" placeholder="Napisz pytanie… (Enter — wyślij, Shift+Enter — nowa linia)" required></textarea>
+    <button class="primary" type="submit">Wyślij</button>
+  </div>
+</form>
+
+<script>
+const EXAMPLES = [
+  "Dlaczego zamówienie 4471 nie zostało skompletowane?",
+  "Ile wolnych lokacji paletowych ma strefa B w KRK1?",
+  "Ile mamy pralek Nordis WX-800?",
+  "Co oznacza błąd E-214 na skanerze?",
+  "Jakie dostawy są zapowiedziane na jutro we Wrocławiu?",
+  "Ile zamówień jest wstrzymanych w KRK1?",
+];
+
+const $ = (id) => document.getElementById(id);
+let sessionId = localStorageGet("logistics_session") || newSessionId();
+
+function localStorageGet(key) { try { return localStorage.getItem(key); } catch { return null; } }
+function localStorageSet(key, value) { try { localStorage.setItem(key, value); } catch { /* tryb prywatny */ } }
+function newSessionId() {
+  const id = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now())).replaceAll("-", "");
+  localStorageSet("logistics_session", id);
+  return id;
+}
+
+// Minimalny renderer Markdown (pogrubienia, kod, listy, akapity) — bez zewnętrznych bibliotek.
+function escapeHtml(s) {
+  return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+function inline(s) {
+  return escapeHtml(s)
+    .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+    .replace(/`([^`]+)`/g, "<code>$1</code>");
+}
+function renderMarkdown(text) {
+  const out = [];
+  let list = null;
+  for (const raw of text.split("\n")) {
+    const line = raw.trimEnd();
+    const ul = line.match(/^\s*[-*]\s+(.*)$/);
+    const ol = line.match(/^\s*\d+[.)]\s+(.*)$/);
+    const kind = ul ? "ul" : ol ? "ol" : null;
+    if (kind) {
+      if (list !== kind) { if (list) out.push(`</${list}>`); out.push(`<${kind}>`); list = kind; }
+      out.push(`<li>${inline((ul || ol)[1])}</li>`);
+      continue;
+    }
+    if (list) { out.push(`</${list}>`); list = null; }
+    if (!line.trim()) continue;
+    const h = line.match(/^#{1,4}\s+(.*)$/);
+    out.push(h ? `<p><strong>${inline(h[1])}</strong></p>` : `<p>${inline(line)}</p>`);
+  }
+  if (list) out.push(`</${list}>`);
+  return out.join("");
+}
+
+function addMessage(html, cls = "") {
+  const div = document.createElement("div");
+  div.className = "msg " + cls;
+  div.innerHTML = html;
+  $("messages").appendChild(div);
+  $("chat").scrollTop = $("chat").scrollHeight;
+  return div;
+}
+
+function metaHtml(r) {
+  const badges = [
+    `intencja: ${r.intent}${r.complexity ? " / " + r.complexity : ""}`,
+    r.model ? `model: ${r.model}` : null,
+    `${(r.latency_ms / 1000).toFixed(1)} s`,
+    `${r.usage.prompt_tokens + r.usage.completion_tokens} tok.`,
+    `$${Number(r.usage.cost_usd).toFixed(4)}`,
+  ].filter(Boolean).map((b) => `<span class="badge">${escapeHtml(b)}</span>`);
+  if (r.cached) badges.push('<span class="badge cached">z cache</span>');
+  if (r.status !== "ok") badges.push('<span class="badge error">błąd</span>');
+  if (r.sources.length) badges.push(`<span class="badge">źródła: ${escapeHtml(r.sources.join(", "))}</span>`);
+  const details = {
+    standalone_question: r.standalone_question, tool_calls: r.tool_calls, retrieved: r.retrieved,
+    usage: r.usage, trace_id: r.trace_id,
+  };
+  return `<div class="meta">${badges.join("")}</div>
+    <details><summary>Szczegóły (narzędzia, fragmenty dokumentów, trace_id)</summary>
+    <pre>${escapeHtml(JSON.stringify(details, null, 2))}</pre></details>`;
+}
+
+async function send(text) {
+  addMessage(`<div class="body">${renderMarkdown(text)}</div>`, "user");
+  const pending = addMessage('<div class="typing">Asystent myśli…</div>');
+  try {
+    const res = await fetch("/v1/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        message: text, session_id: sessionId, user_role: $("role").value, warehouse: $("warehouse").value || null,
+      }),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}: ${await res.text()}`);
+    const r = await res.json();
+    pending.innerHTML = `<div class="body">${renderMarkdown(r.answer)}</div>${metaHtml(r)}`;
+  } catch (err) {
+    pending.innerHTML = `<div class="body">Nie udało się połączyć z API: ${escapeHtml(String(err))}</div>`;
+  }
+  $("chat").scrollTop = $("chat").scrollHeight;
+}
+
+for (const q of EXAMPLES) {
+  const b = document.createElement("button");
+  b.type = "button"; b.textContent = q;
+  b.onclick = () => send(q);
+  $("examples").appendChild(b);
+}
+$("form").onsubmit = (e) => {
+  e.preventDefault();
+  const text = $("input").value.trim();
+  if (!text) return;
+  $("input").value = "";
+  send(text);
+};
+$("input").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("form").requestSubmit(); }
+});
+$("reset").onclick = async () => {
+  try { await fetch(`/v1/chat/${sessionId}`, { method: "DELETE" }); } catch { /* ignorujemy */ }
+  sessionId = newSessionId();
+  document.querySelectorAll(".msg").forEach((m, i) => { if (i > 0) m.remove(); });
+};
+</script>
+</body>
+</html>

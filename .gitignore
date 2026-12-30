@@ -1,0 +1,29 @@
+# --- Sekrety (NIGDY nie commituj kluczy API!) ---
+.env
+.env.*
+!.env.example
+
+# --- Środowisko Pythona ---
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+
+# --- Narzędzia deweloperskie ---
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# --- Wyniki generowane lokalnie (raporty ewaluacji da się odtworzyć: logistics eval) ---
+reports/
+
+# --- Edytory / system ---
+.idea/
+.DS_Store
